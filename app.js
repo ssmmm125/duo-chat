@@ -346,7 +346,6 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") location.reload(); });
 boot();
-})();
 
 // keyboard stays open: keep focus when tapping send
 ["pointerdown", "mousedown", "touchstart"].forEach(ev => $("#send").addEventListener(ev, e => { if (e.cancelable) e.preventDefault(); }, { passive: false }));
@@ -367,4 +366,5 @@ $("#send").addEventListener("click", e => { e.preventDefault(); $("#composer").r
     r.classList.remove("armed"); row = null;
   };
   box.addEventListener("touchend", end); box.addEventListener("touchcancel", end);
+})();
 })();
