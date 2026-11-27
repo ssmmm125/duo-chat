@@ -125,13 +125,20 @@ async function signed(path) {
   const { data } = await sb.storage.from("media").createSignedUrl(path, 3600);
   const url = data ? data.signedUrl : ""; urlCache[path] = { url, exp: Date.now() + 3000 * 1000 }; return url;
 }
+const seenIds = new Set();
 function renderMsgs(scroll) {
   const box = $("#msgs"); const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
   box.innerHTML = ""; let last = "";
-  for (const m of msgs) {
+  const grp = (a, b) => a && b && a.sender === b.sender && dayKey(a.created_at) === dayKey(b.created_at) && Math.abs(new Date(b.created_at) - new Date(a.created_at)) < 180000;
+  for (let i = 0; i < msgs.length; i++) {
+    const m = msgs[i];
     if (dayKey(m.created_at) !== last) { last = dayKey(m.created_at); const d = document.createElement("div"); d.className = "day"; d.textContent = fmtD(m.created_at); box.append(d); }
-    box.append(node(m));
+    const el = node(m); const pv = grp(msgs[i - 1], m), nx = grp(m, msgs[i + 1]);
+    el.classList.add(pv ? (nx ? "g-mid" : "g-last") : (nx ? "g-first" : "g-single"));
+    if (seenIds.size && !seenIds.has(m.id)) el.classList.add("pop");
+    box.append(el);
   }
+  msgs.forEach(m => seenIds.add(m.id)); if (msgs.length === 0) seenIds.add("_");
   if (!msgs.length) box.innerHTML = '<div class="day">ابدأ الكلام 🖤</div>';
   if (scroll || atBottom) box.scrollTop = box.scrollHeight;
 }
@@ -143,7 +150,7 @@ function node(m) {
   if (m.media_type === "image") { const i = document.createElement("img"); signed(m.media_path).then(u => i.src = u); i.onclick = ev => { ev.stopPropagation(); view(i.src); }; b.append(i); }
   if (m.media_type === "audio") b.append(voiceEl(m));
   if (m.body) { const t = document.createElement("span"); t.dir = "auto"; t.textContent = m.body; b.append(t); }
-  const meta = document.createElement("span"); meta.className = "meta"; meta.textContent = fmtT(m.created_at) + (mine ? (m.read_at ? "  ✓✓" : "  ✓") : ""); if (mine && m.read_at) meta.classList.add("seen"); b.append(meta);
+  const meta = document.createElement("span"); meta.className = "meta"; meta.textContent = fmtT(m.created_at); if (mine) { const k = document.createElement("span"); k.className = "tick" + (m.read_at ? " seen" : ""); k.innerHTML = m.read_at ? '<svg viewBox="0 0 18 11" width="16" height="10"><path d="M1 6l3.5 3.5L11 1M7 8l1.5 1.5L15 1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '<svg viewBox="0 0 18 11" width="16" height="10"><path d="M3 6l3.5 3.5L13 1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'; meta.append(k); } b.append(meta);
   row.append(b);
   const rs = reacts[m.id]; if (rs) { const vals = Object.values(rs); const cnt = {}; vals.forEach(e => cnt[e] = (cnt[e] || 0) + 1); const r = document.createElement("div"); r.className = "reacts"; r.textContent = Object.entries(cnt).map(([e, n]) => e + (n > 1 ? n : "")).join(" "); row.append(r); }
   b.onclick = () => actions(m, mine);
@@ -225,7 +232,8 @@ ta.oninput = () => {
 $("#composer").onsubmit = async e => {
   e.preventDefault(); const t = ta.value.trim(); if (!t) return; ta.value = ""; ta.style.height = "auto"; toggleSend();
   wasTyping = false; clearTimeout(typingTimer); track(false);
-  try { await sendMsg({ body: t }); } catch (err) { toast("فشل الإرسال، جرب تاني"); ta.value = t; toggleSend(); }
+  ta.focus({ preventScroll: true });
+  try { await sendMsg({ body: t }); ta.focus({ preventScroll: true }); } catch (err) { toast("فشل الإرسال، جرب تاني"); ta.value = t; toggleSend(); }
 };
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2));
 async function upload(blob, ext, type) {
@@ -338,4 +346,25 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") location.reload(); });
 boot();
+})();
+
+// keyboard stays open: keep focus when tapping send
+["pointerdown", "mousedown", "touchstart"].forEach(ev => $("#send").addEventListener(ev, e => { if (e.cancelable) e.preventDefault(); }, { passive: false }));
+$("#send").addEventListener("click", e => { e.preventDefault(); $("#composer").requestSubmit(); ta.focus({ preventScroll: true }); });
+// swipe to reply
+(() => {
+  const box = $("#msgs"); let row = null, x0 = 0, y0 = 0, dx = 0, lock = null;
+  box.addEventListener("touchstart", e => { const r = e.target.closest(".row"); if (!r || e.touches.length > 1) return; row = r; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; lock = null; r.style.transition = "none"; }, { passive: true });
+  box.addEventListener("touchmove", e => {
+    if (!row) return; const t = e.touches[0]; const mx = t.clientX - x0, my = t.clientY - y0;
+    if (!lock) { if (Math.abs(mx) > 8 || Math.abs(my) > 8) lock = Math.abs(mx) > Math.abs(my) * 1.4 ? "x" : "y"; else return; }
+    if (lock !== "x") return; dx = Math.max(-90, Math.min(90, mx)); const k = 1 - Math.abs(dx) / 260;
+    row.style.transform = "translateX(" + dx * k + "px)"; row.classList.toggle("armed", Math.abs(dx) > 55);
+  }, { passive: true });
+  const end = () => {
+    if (!row) return; const r = row; r.style.transition = ""; r.style.transform = "";
+    if (lock === "x" && Math.abs(dx) > 55) { const m = msgs.find(x => x.id === r.dataset.id); if (m) { navigator.vibrate && navigator.vibrate(12); setReply(m); } }
+    r.classList.remove("armed"); row = null;
+  };
+  box.addEventListener("touchend", end); box.addEventListener("touchcancel", end);
 })();
