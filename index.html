@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,minimum-scale=1,viewport-fit=cover,user-scalable=no,interactive-widget=resizes-content">
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -44,14 +44,16 @@
   <div id="installHint" class="hint hidden">لتثبيت التطبيق على آيفون: مشاركة ← إضافة إلى الشاشة الرئيسية</div>
 
   <button id="pushBtn" class="hint hidden" type="button" style="width:100%;border:0;cursor:pointer;color:#fff">🔔 دوس هنا لتفعيل إشعارات الرسائل</button>
+  <div id="netBar" class="hidden">مفيش اتصال بالإنترنت... هنحاول تاني</div>
   <main>
     <section id="chat" class="pane on">
       <div id="msgs"></div>
+      <button id="toBottom" class="hidden" type="button">⌄<b id="unread" class="hidden">0</b></button>
       <div id="replyBar" class="replybar hidden"><div><small>رد على</small><span id="replyTxt"></span></div><button id="replyX" type="button" class="icon">✕</button></div>
       <form id="composer">
         <label class="icon attach">＋<input id="file" type="file" accept="image/*" hidden></label>
         <textarea id="text" rows="1" placeholder="اكتب رسالة" dir="auto"></textarea>
-        <button id="send" class="icon send hidden" type="submit">➤</button>
+        <button id="send" class="icon send hidden" type="button">➤</button>
         <button id="mic" class="icon mic" type="button">🎙</button>
       </form>
       <div id="recBar" class="recbar hidden"><span class="dot"></span><span id="recTime">0:00</span><span class="slide">‹ اسحب للإلغاء</span></div>

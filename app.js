@@ -115,8 +115,8 @@ async function loadMsgs(quiet) {
   const list = data.reverse();
   const { data: rs } = await sb.from("reactions").select("*");
   reacts = {}; (rs || []).forEach(r => (reacts[r.message_id] = reacts[r.message_id] || {})[r.user_id] = r.emoji);
-  const changed = JSON.stringify(list.map(m => [m.id, m.read_at])) !== JSON.stringify(msgs.map(m => [m.id, m.read_at])) || !quiet;
-  msgs = list; if (changed || rsChanged(rs)) renderMsgs(!quiet); markRead();
+  const changed = JSON.stringify(list.map(m => [m.id, m.read_at])) !== JSON.stringify(msgs.filter(m => !m.pending && !m.failed).map(m => [m.id, m.read_at])) || !quiet;
+  const keep = msgs.filter(x => x.pending || x.failed); msgs = list.concat(keep); if (changed || rsChanged(rs)) renderMsgs(!quiet); markRead();
 }
 let lastRs = "";
 function rsChanged(rs) { const s = JSON.stringify(rs || []); const c = s !== lastRs; lastRs = s; return c; }
@@ -125,7 +125,7 @@ async function signed(path) {
   const { data } = await sb.storage.from("media").createSignedUrl(path, 3600);
   const url = data ? data.signedUrl : ""; urlCache[path] = { url, exp: Date.now() + 3000 * 1000 }; return url;
 }
-const seenIds = new Set(), dimCache = {}; let stickUntil = 0;
+let unreadN = 0; const seenIds = new Set(), dimCache = {}; let stickUntil = 0;
 function renderMsgs(scroll) {
   const box = $("#msgs"); const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
   box.innerHTML = ""; let last = "";
@@ -140,20 +140,20 @@ function renderMsgs(scroll) {
   }
   msgs.forEach(m => seenIds.add(m.id)); if (msgs.length === 0) seenIds.add("_");
   if (!msgs.length) box.innerHTML = '<div class="day">ابدأ الكلام 🖤</div>';
-  if (scroll || atBottom) { box.scrollTop = box.scrollHeight; stickUntil = Date.now() + 4000; requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; }); }
+  if (!(scroll || atBottom)) { const nn = msgs.filter(m => m.sender !== me.id && !seenIds.has(m.id)).length; unreadN += nn; } if (scroll || atBottom) { unreadN = 0; box.scrollTop = box.scrollHeight; stickUntil = Date.now() + 4000; requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; }); }
 }
 function snippet(m) { return m.body ? m.body.slice(0, 60) : m.media_type === "audio" ? "🎙 رسالة صوتية" : "📷 صورة"; }
 function node(m) {
-  const mine = m.sender === me.id; const row = document.createElement("div"); row.className = "row " + (mine ? "me" : "peer"); row.dataset.id = m.id;
+  const mine = m.sender === me.id; const row = document.createElement("div"); row.className = "row " + (mine ? "me" : "peer"); row.dataset.id = m.id; if (m.pending) row.classList.add("pending"); if (m.failed) row.classList.add("failed");
   const b = document.createElement("div"); b.className = "bub";
   if (m.reply_to) { const o = msgs.find(x => x.id === m.reply_to); const q = document.createElement("div"); q.className = "quote"; q.textContent = o ? (o.sender === me.id ? "أنت: " : (peer ? peer.display_name + ": " : "")) + snippet(o) : "رسالة محذوفة"; b.append(q); }
   if (m.media_type === "image") { const i = document.createElement("img"); const dm = dimCache[m.media_path]; i.style.aspectRatio = dm || "3 / 4"; i.decoding = "async"; const pin = () => { if (Date.now() < stickUntil) { const bx = $("#msgs"); bx.scrollTop = bx.scrollHeight; } }; i.onload = () => { if (i.naturalWidth) dimCache[m.media_path] = i.naturalWidth + " / " + i.naturalHeight; i.style.aspectRatio = dimCache[m.media_path] || "auto"; pin(); }; signed(m.media_path).then(u => i.src = u); i.onclick = ev => { ev.stopPropagation(); view(i.src); }; b.append(i); }
   if (m.media_type === "audio") b.append(voiceEl(m));
   if (m.body) { const t = document.createElement("span"); t.dir = "auto"; t.textContent = m.body; b.append(t); }
-  const meta = document.createElement("span"); meta.className = "meta"; meta.textContent = fmtT(m.created_at); if (mine) { const k = document.createElement("span"); k.className = "tick" + (m.read_at ? " seen" : ""); k.innerHTML = m.read_at ? '<svg viewBox="0 0 18 11" width="16" height="10"><path d="M1 6l3.5 3.5L11 1M7 8l1.5 1.5L15 1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '<svg viewBox="0 0 18 11" width="16" height="10"><path d="M3 6l3.5 3.5L13 1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'; meta.append(k); } b.append(meta);
+  const meta = document.createElement("span"); meta.className = "meta"; meta.textContent = fmtT(m.created_at); if (mine && m.pending) meta.append(" 🕓"); else if (mine) { const k = document.createElement("span"); k.className = "tick" + (m.read_at ? " seen" : ""); k.innerHTML = m.read_at ? '<svg viewBox="0 0 18 11" width="16" height="10"><path d="M1 6l3.5 3.5L11 1M7 8l1.5 1.5L15 1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>' : '<svg viewBox="0 0 18 11" width="16" height="10"><path d="M3 6l3.5 3.5L13 1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'; meta.append(k); } b.append(meta);
   row.append(b);
   const rs = reacts[m.id]; if (rs) { const vals = Object.values(rs); const cnt = {}; vals.forEach(e => cnt[e] = (cnt[e] || 0) + 1); const r = document.createElement("div"); r.className = "reacts"; r.textContent = Object.entries(cnt).map(([e, n]) => e + (n > 1 ? n : "")).join(" "); row.append(r); }
-  b.onclick = () => actions(m, mine);
+  b.onclick = () => { if (m.failed) { deliver(m); return; } if (m.pending) return; actions(m, mine); };
   return row;
 }
 function actions(m, mine) {
@@ -229,12 +229,23 @@ ta.oninput = () => {
   if (ta.value && !wasTyping) { wasTyping = true; track(true); }
   clearTimeout(typingTimer); typingTimer = setTimeout(() => { wasTyping = false; track(false); }, 2500);
 };
-$("#composer").onsubmit = async e => {
-  e.preventDefault(); const t = ta.value.trim(); if (!t) return; ta.value = ""; ta.style.height = "auto"; toggleSend();
-  wasTyping = false; clearTimeout(typingTimer); track(false);
-  ta.focus({ preventScroll: true });
-  try { await sendMsg({ body: t }); ta.focus({ preventScroll: true }); } catch (err) { toast("فشل الإرسال، جرب تاني"); ta.value = t; toggleSend(); }
-};
+$("#composer").onsubmit = e => { e.preventDefault(); doSend(); };
+async function doSend() {
+  const t = ta.value.trim(); if (!t) return; ta.value = ""; ta.style.height = "auto"; toggleSend();
+  wasTyping = false; clearTimeout(typingTimer); track(false); ta.focus({ preventScroll: true });
+  const tmp = { id: "tmp-" + uid(), sender: me.id, body: t, created_at: new Date().toISOString(), pending: true, reply_to: replyTo ? replyTo.id : null };
+  msgs.push(tmp); renderMsgs(true);
+  await deliver(tmp);
+}
+async function deliver(tmp) {
+  tmp.failed = false; tmp.pending = true;
+  try {
+    const row = { body: tmp.body }; if (tmp.reply_to) { row.reply_to = tmp.reply_to; if (replyTo && replyTo.id === tmp.reply_to) $("#replyX").onclick(); }
+    const ins = await Promise.race([sb.from("messages").insert(row).select().single(), new Promise((_, r) => setTimeout(() => r(new Error("timeout")), 15000))]);
+    if (ins.error) throw ins.error; const data = ins.data;
+    msgs = msgs.filter(x => x.id !== tmp.id); if (!msgs.find(x => x.id === data.id)) msgs.push(data); seenIds.add(data.id); renderMsgs(true);
+  } catch (err) { tmp.pending = false; tmp.failed = true; renderMsgs(false); }
+}
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2));
 async function upload(blob, ext, type) {
   const path = `${me.id}/${uid()}.${ext}`;
@@ -347,9 +358,10 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") location.reload(); });
 boot();
 
-// keyboard stays open: keep focus when tapping send
-["pointerdown", "mousedown", "touchstart"].forEach(ev => $("#send").addEventListener(ev, e => { if (e.cancelable) e.preventDefault(); }, { passive: false }));
-$("#send").addEventListener("click", e => { e.preventDefault(); $("#composer").requestSubmit(); ta.focus({ preventScroll: true }); });
+// keyboard stays open: send button never steals focus (mousedown only; touch/click still fire)
+$("#send").addEventListener("mousedown", e => e.preventDefault());
+$("#send").addEventListener("click", () => { doSend(); ta.focus({ preventScroll: true }); });
+ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(hover:hover)").matches) { e.preventDefault(); doSend(); } });
 // swipe to reply
 (() => {
   const box = $("#msgs"); let row = null, x0 = 0, y0 = 0, dx = 0, lock = null;
@@ -366,5 +378,26 @@ $("#send").addEventListener("click", e => { e.preventDefault(); $("#composer").r
     r.classList.remove("armed"); row = null;
   };
   box.addEventListener("touchend", end); box.addEventListener("touchcancel", end);
+})();
+
+// scroll-to-bottom button + unread badge
+(() => {
+  const box = $("#msgs"), btn = $("#toBottom"), bd = $("#unread");
+  const upd = () => { const far = box.scrollHeight - box.scrollTop - box.clientHeight > 300; btn.classList.toggle("hidden", !far); if (!far) unreadN = 0; bd.textContent = unreadN; bd.classList.toggle("hidden", !unreadN); };
+  box.addEventListener("scroll", upd, { passive: true }); setInterval(upd, 700);
+  btn.onclick = () => { box.scrollTo({ top: box.scrollHeight, behavior: "smooth" }); unreadN = 0; };
+})();
+// stable viewport (iOS keyboard) + no sway
+(() => {
+  const vv = window.visualViewport, root = document.documentElement;
+  const fit = () => { root.style.setProperty("--vh", (vv ? vv.height : innerHeight) + "px"); scrollTo(0, 0); document.body.scrollLeft = 0; const box = $("#msgs"); if (box && document.activeElement === ta) box.scrollTop = box.scrollHeight; };
+  if (vv) { vv.addEventListener("resize", fit); vv.addEventListener("scroll", () => scrollTo(0, 0)); }
+  addEventListener("orientationchange", () => setTimeout(fit, 300)); addEventListener("scroll", () => scrollTo(0, 0)); fit();
+  document.addEventListener("gesturestart", e => e.preventDefault());
+})();
+// connection banner + recover on reconnect
+(() => {
+  const bar = $("#netBar"); const set = () => bar.classList.toggle("hidden", navigator.onLine);
+  addEventListener("offline", set); addEventListener("online", () => { set(); try { subscribe(); loadMsgs(true); msgs.filter(m => m.failed).forEach(deliver); } catch (_) {} }); set();
 })();
 })();
