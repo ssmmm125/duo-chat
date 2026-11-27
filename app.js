@@ -66,7 +66,7 @@ async function boot() {
   const { data: ps } = await sb.from("profiles").select("*");
   (ps || []).forEach(p => profiles[p.id] = p);
   me = profiles[session.user.id] || { id: session.user.id, display_name: "أنا" };
-  peer = (ps || []).find(p => p.id !== me.id);
+  peer = (ps || []).find(p => p.id !== me.id && (!new URLSearchParams(location.search).get("peer") || p.handle === new URLSearchParams(location.search).get("peer")));
   renderHead();
   await loadMsgs(); loadMem(); subscribe(); presence(); pushInit(); loadWpPhoto();
   setInterval(poll, 5000); heartbeat(); setInterval(heartbeat, 60000);
