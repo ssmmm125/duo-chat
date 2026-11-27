@@ -143,6 +143,6 @@ html{-webkit-tap-highlight-color:transparent}
 @keyframes paneIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 button,.icon,.card,label.primary{transition:transform .12s ease,opacity .12s ease,background .2s}
 button:active,.icon:active,.card:active,label.primary:active{transform:scale(.92);opacity:.85}
-.sheet{animation:sheetUp .26s cubic-bezier(.2,.9,.3,1) both}
+.sheet .box{animation:sheetUp .26s cubic-bezier(.2,.9,.3,1) both}
 @keyframes sheetUp{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
