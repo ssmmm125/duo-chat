@@ -116,7 +116,7 @@ header,nav,#composer,.hint{background:rgba(18,18,18,.55)!important;-webkit-backd
 
 /* v3 polish */
 html{-webkit-tap-highlight-color:transparent}
-#msgs{scroll-behavior:smooth;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;gap:8px}
+#msgs{-webkit-overflow-scrolling:touch;overscroll-behavior:contain;gap:8px}
 .row{transition:transform .28s cubic-bezier(.2,.9,.3,1.2);will-change:transform;position:relative}
 .row.g-first,.row.g-mid{margin-bottom:-6px}
 .row.g-mid .meta,.row.g-first .meta{display:none}
@@ -146,3 +146,6 @@ button:active,.icon:active,.card:active,label.primary:active{transform:scale(.92
 .sheet .box{animation:sheetUp .26s cubic-bezier(.2,.9,.3,1) both}
 @keyframes sheetUp{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.bub img{width:240px;max-width:100%;height:auto;object-fit:cover;background:rgba(255,255,255,.06)}
+#msgs{overflow-anchor:none}
