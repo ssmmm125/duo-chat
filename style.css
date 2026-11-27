@@ -79,3 +79,37 @@ nav button.on{color:var(--tx)}
 .viewer{position:fixed;inset:0;background:#000;z-index:30;display:flex;align-items:center;justify-content:center}
 .viewer img{max-width:100%;max-height:100%}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(90px + var(--safe-b));background:#e8e8e8;color:#000;padding:10px 18px;border-radius:20px;font-size:14px;z-index:40}
+
+/* ===== v2: glass ===== */
+#app{--wp:none;background:#000;background-image:linear-gradient(rgba(0,0,0,.62),rgba(0,0,0,.72)),var(--wp);background-size:cover;background-position:center;background-attachment:fixed}
+#app:not(.has-wp){background-image:none}
+header,nav,#composer,.hint{background:rgba(18,18,18,.55)!important;-webkit-backdrop-filter:blur(24px) saturate(160%);backdrop-filter:blur(24px) saturate(160%);border-color:rgba(255,255,255,.08)!important}
+#msgs{background:transparent!important}
+.day{background:rgba(30,30,30,.55);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.08)}
+.me .bub{background:rgba(70,70,70,.55)!important;border:1px solid rgba(255,255,255,.14);-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%)}
+.peer .bub{background:rgba(14,14,14,.6)!important;border:1px solid rgba(255,255,255,.1)!important;-webkit-backdrop-filter:blur(18px) saturate(150%);backdrop-filter:blur(18px) saturate(150%)}
+.bub{border-radius:20px;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+#text,.attach,.mic{background:rgba(40,40,40,.5)!important;border:1px solid rgba(255,255,255,.1)!important;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.sheet .box{background:rgba(16,16,16,.78);-webkit-backdrop-filter:blur(28px) saturate(160%);backdrop-filter:blur(28px) saturate(160%);border-top:1px solid rgba(255,255,255,.12)}
+.card{background:rgba(18,18,18,.55);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-color:rgba(255,255,255,.1)}
+.auth-card{background:rgba(18,18,18,.7);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px)}
+.pane{background:transparent}
+/* avatar presence */
+.avatar{position:relative}
+.avatar.on::after{content:"";position:absolute;bottom:0;inset-inline-end:0;width:11px;height:11px;border-radius:50%;background:#3ddc84;border:2px solid #121212}
+.title small.typing{color:#3ddc84}
+.row.me .quote{border-color:rgba(255,255,255,.5)}
+.quote{border-inline-start:3px solid rgba(255,255,255,.35);background:rgba(255,255,255,.07);border-radius:8px;padding:4px 8px;margin-bottom:5px;font-size:13px;color:#cfcfcf;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reacts{align-self:flex-start;margin-top:-8px;margin-inline:10px;background:rgba(30,30,30,.85);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:1px 7px;font-size:14px;z-index:1}
+.meta.seen{color:#cfcfcf}
+.replybar{display:flex;align-items:center;gap:10px;padding:8px 14px;background:rgba(18,18,18,.65);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border-top:1px solid rgba(255,255,255,.08)}
+.replybar div{flex:1;min-width:0;display:flex;flex-direction:column;border-inline-start:3px solid #888;padding-inline-start:8px}
+.replybar small{color:var(--mu)} .replybar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.emojis{display:flex;justify-content:space-around;margin-bottom:12px;background:rgba(255,255,255,.06);border-radius:26px;padding:6px}
+.emojis button{font-size:26px;width:46px;height:46px;border-radius:50%}
+.emojis button.sel{background:rgba(255,255,255,.18)}
+.act{display:block;width:100%;text-align:start;padding:14px 10px;font-size:16px;border-top:1px solid rgba(255,255,255,.07);color:#eee}
+.act.danger{color:#ff8d8d}
+.wps{display:flex;flex-wrap:wrap;gap:8px}
+.wps button,.wpbtn{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.12);padding:10px 16px;border-radius:14px;cursor:pointer}
+@media (min-width:700px){#app>*{max-width:520px;margin-inline:auto;width:100%}#app{background-position:center top}}

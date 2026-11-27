@@ -2,12 +2,14 @@
 const $ = s => document.querySelector(s);
 const sb = supabase.createClient(DUO.url, DUO.key, { auth: { persistSession: true, autoRefreshToken: true } });
 const EMAIL = h => h + "@duo-chat.app";
-let me = null, peer = null, profiles = {}, msgs = [], urlCache = {}, channel = null, openDel = null;
+const EMOJIS = ["❤️", "😂", "😮", "😢", "👍", "🙏"];
+let me = null, peer = null, profiles = {}, msgs = [], reacts = {}, urlCache = {}, channel = null, pres = null, presState = {}, replyTo = null, typingTimer = null, wasTyping = false, rtOk = false;
 
 function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.remove("hidden"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.add("hidden"), 2600); }
 const fmtT = d => new Date(d).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" });
 const fmtD = d => new Date(d).toLocaleDateString("ar-EG", { weekday: "long", day: "numeric", month: "long" });
 const dayKey = d => new Date(d).toDateString();
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 /* ---------- auth ---------- */
 $("#tabLogin").onclick = () => tab(true); $("#tabReg").onclick = () => tab(false);
@@ -27,62 +29,142 @@ $("#regForm").onsubmit = async e => {
   const r = await sb.auth.signInWithPassword({ email: EMAIL(data[0].handle), password: $("#rPass").value });
   if (r.error) m.textContent = "اتسجلت. سجل دخول من تبويب دخول."; else boot();
 };
-$("#logout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$("#logout").onclick = async () => { try { await sb.from("push_subs").delete().eq("user_id", me.id); } catch (_) {} await sb.auth.signOut(); location.reload(); };
+
+/* ---------- wallpaper ---------- */
+const WP = { dark: "", dots: "radial-gradient(rgba(255,255,255,.07) 1px,transparent 1px) 0 0/18px 18px,#000", grad: "linear-gradient(160deg,#1b1b1b,#000 55%,#141414)" };
+function applyWp() {
+  const k = localStorage.getItem("duo_wp_kind") || "photo"; const el = $("#app");
+  let img = "";
+  if (k === "photo") img = localStorage.getItem("duo_wp_photo") || "";
+  if (k === "custom") img = localStorage.getItem("duo_wp_custom") || "";
+  if (img) { el.style.setProperty("--wp", "url(" + img + ")"); el.classList.add("has-wp"); }
+  else { el.classList.remove("has-wp"); el.style.setProperty("--wp", WP[k] || WP.dark); el.style.background = WP[k] || "#000"; }
+  if (img) el.style.background = "";
+}
+async function loadWpPhoto() {
+  if (!localStorage.getItem("duo_wp_photo")) {
+    const { data } = await sb.from("app_assets").select("data").eq("key", "wallpaper").maybeSingle();
+    if (data) { try { localStorage.setItem("duo_wp_photo", data.data); } catch (_) {} }
+  }
+  applyWp();
+}
+function wpSheet() {
+  const b = sheet('<h3>خلفية الشات</h3><div class="wps"><button data-k="photo">📷 صورتنا</button><button data-k="dots">نقط</button><button data-k="grad">تدرج</button><button data-k="dark">أسود</button><label class="wpbtn">من الصور<input id="wpFile" type="file" accept="image/*" hidden></label></div><button class="ghost" id="wpClose" style="width:100%;margin-top:12px">تمام</button>');
+  b.querySelectorAll("[data-k]").forEach(x => x.onclick = () => { localStorage.setItem("duo_wp_kind", x.dataset.k); applyWp(); });
+  b.querySelector("#wpFile").onchange = async e => { const f = e.target.files[0]; if (!f) return; const bl = await resize(f, 1100, .7); const r = new FileReader(); r.onload = () => { try { localStorage.setItem("duo_wp_custom", r.result); localStorage.setItem("duo_wp_kind", "custom"); applyWp(); } catch (_) { toast("الصورة كبيرة"); } }; r.readAsDataURL(bl); };
+  b.querySelector("#wpClose").onclick = () => $("#sheet").classList.add("hidden");
+}
+$("#settings").onclick = wpSheet;
 
 /* ---------- boot ---------- */
 async function boot() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { $("#auth").classList.remove("hidden"); $("#app").classList.add("hidden"); return; }
   $("#auth").classList.add("hidden"); $("#app").classList.remove("hidden");
+  applyWp();
   const { data: ps } = await sb.from("profiles").select("*");
   (ps || []).forEach(p => profiles[p.id] = p);
   me = profiles[session.user.id] || { id: session.user.id, display_name: "أنا" };
   peer = (ps || []).find(p => p.id !== me.id);
   renderHead();
-  if (!peer) { // refresh once the other person registers
-    setTimeout(async () => { const { data } = await sb.from("profiles").select("*"); (data || []).forEach(p => profiles[p.id] = p); peer = (data || []).find(p => p.id !== me.id); renderHead(); }, 15000);
-  }
-  await loadMsgs(); loadMem(); subscribe(); pushInit();
+  await loadMsgs(); loadMem(); subscribe(); presence(); pushInit(); loadWpPhoto();
+  setInterval(poll, 5000); heartbeat(); setInterval(heartbeat, 60000);
   if (/iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone) $("#installHint").classList.remove("hidden");
 }
 function renderHead() {
   const n = peer ? peer.display_name : "في انتظار التسجيل";
-  $("#peerName").textContent = n; $("#peerAvatar").textContent = n[0];
+  $("#peerName").textContent = n; $("#peerAvatar").firstChild.textContent = n[0]; renderStatus();
+}
+async function heartbeat() { if (me && document.visibilityState === "visible") sb.from("profiles").update({ last_seen: new Date().toISOString() }).eq("id", me.id); }
+async function poll() {
+  if (!me || document.visibilityState !== "visible") return;
+  if (!rtOk || Date.now() - (poll.t || 0) > 25000) { poll.t = Date.now(); await loadMsgs(true); }
+  if (peer && !presState[peer.id]) { const { data } = await sb.from("profiles").select("last_seen").eq("id", peer.id).maybeSingle(); if (data) { peer.last_seen = data.last_seen; renderStatus(); } }
 }
 
-/* ---------- messages ---------- */
-async function loadMsgs() {
-  const { data } = await sb.from("messages").select("*").order("created_at", { ascending: false }).limit(300);
-  msgs = (data || []).reverse(); renderMsgs(true); markRead();
+/* ---------- presence + typing ---------- */
+function presence() {
+  if (pres) sb.removeChannel(pres);
+  pres = sb.channel("duo-presence", { config: { presence: { key: me.id } } });
+  pres.on("presence", { event: "sync" }, () => { presState = {}; const s = pres.presenceState(); for (const k in s) presState[k] = s[k][s[k].length - 1]; renderStatus(); });
+  pres.subscribe(async st => { if (st === "SUBSCRIBED") track(); });
 }
+function track(typing) { if (pres) pres.track({ at: Date.now(), typing: !!typing, chat: $("#chat").classList.contains("on") }); }
+function renderStatus() {
+  const el = $("#statusLine"), dot = $("#peerAvatar");
+  if (!peer) { el.textContent = ""; return; }
+  const p = presState[peer.id];
+  dot.classList.toggle("on", !!p);
+  if (p && p.typing) { el.textContent = "يكتب الآن..."; el.classList.add("typing"); return; }
+  el.classList.remove("typing");
+  if (p) el.textContent = p.chat ? "متصل الآن • فاتح الشات" : "متصل الآن";
+  else if (peer.last_seen) el.textContent = "آخر ظهور " + (dayKey(peer.last_seen) === dayKey(new Date()) ? "اليوم " : fmtD(peer.last_seen) + " ") + fmtT(peer.last_seen);
+  else el.textContent = "غير متصل";
+}
+document.addEventListener("visibilitychange", () => {
+  if (!me || !pres) return;
+  if (document.visibilityState === "visible") { track(); loadMsgs(true); heartbeat(); } else { pres.untrack(); heartbeat(); }
+});
+addEventListener("pagehide", () => { try { pres && pres.untrack(); } catch (_) {} });
+
+/* ---------- messages ---------- */
+async function loadMsgs(quiet) {
+  const { data } = await sb.from("messages").select("*").order("created_at", { ascending: false }).limit(300);
+  if (!data) return;
+  const list = data.reverse();
+  const { data: rs } = await sb.from("reactions").select("*");
+  reacts = {}; (rs || []).forEach(r => (reacts[r.message_id] = reacts[r.message_id] || {})[r.user_id] = r.emoji);
+  const changed = JSON.stringify(list.map(m => [m.id, m.read_at])) !== JSON.stringify(msgs.map(m => [m.id, m.read_at])) || !quiet;
+  msgs = list; if (changed || rsChanged(rs)) renderMsgs(!quiet); markRead();
+}
+let lastRs = "";
+function rsChanged(rs) { const s = JSON.stringify(rs || []); const c = s !== lastRs; lastRs = s; return c; }
 async function signed(path) {
   const c = urlCache[path]; if (c && c.exp > Date.now()) return c.url;
   const { data } = await sb.storage.from("media").createSignedUrl(path, 3600);
   const url = data ? data.signedUrl : ""; urlCache[path] = { url, exp: Date.now() + 3000 * 1000 }; return url;
 }
 function renderMsgs(scroll) {
-  const box = $("#msgs"); const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  const box = $("#msgs"); const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
   box.innerHTML = ""; let last = "";
   for (const m of msgs) {
     if (dayKey(m.created_at) !== last) { last = dayKey(m.created_at); const d = document.createElement("div"); d.className = "day"; d.textContent = fmtD(m.created_at); box.append(d); }
     box.append(node(m));
   }
+  if (!msgs.length) box.innerHTML = '<div class="day">ابدأ الكلام 🖤</div>';
   if (scroll || atBottom) box.scrollTop = box.scrollHeight;
 }
+function snippet(m) { return m.body ? m.body.slice(0, 60) : m.media_type === "audio" ? "🎙 رسالة صوتية" : "📷 صورة"; }
 function node(m) {
   const mine = m.sender === me.id; const row = document.createElement("div"); row.className = "row " + (mine ? "me" : "peer"); row.dataset.id = m.id;
   const b = document.createElement("div"); b.className = "bub";
+  if (m.reply_to) { const o = msgs.find(x => x.id === m.reply_to); const q = document.createElement("div"); q.className = "quote"; q.textContent = o ? (o.sender === me.id ? "أنت: " : (peer ? peer.display_name + ": " : "")) + snippet(o) : "رسالة محذوفة"; b.append(q); }
   if (m.media_type === "image") { const i = document.createElement("img"); signed(m.media_path).then(u => i.src = u); i.onclick = ev => { ev.stopPropagation(); view(i.src); }; b.append(i); }
   if (m.media_type === "audio") b.append(voiceEl(m));
   if (m.body) { const t = document.createElement("span"); t.dir = "auto"; t.textContent = m.body; b.append(t); }
-  const meta = document.createElement("span"); meta.className = "meta"; meta.textContent = fmtT(m.created_at) + (mine ? (m.read_at ? "  ✓✓" : "  ✓") : ""); b.append(meta);
+  const meta = document.createElement("span"); meta.className = "meta"; meta.textContent = fmtT(m.created_at) + (mine ? (m.read_at ? "  ✓✓" : "  ✓") : ""); if (mine && m.read_at) meta.classList.add("seen"); b.append(meta);
   row.append(b);
-  if (mine) {
-    b.onclick = () => { openDel = openDel === m.id ? null : m.id; renderMsgs(false); };
-    if (openDel === m.id) { const d = document.createElement("button"); d.className = "del"; d.textContent = "حذف للجميع 🗑"; d.onclick = ev => { ev.stopPropagation(); del(m); }; row.append(d); }
-  }
+  const rs = reacts[m.id]; if (rs) { const vals = Object.values(rs); const cnt = {}; vals.forEach(e => cnt[e] = (cnt[e] || 0) + 1); const r = document.createElement("div"); r.className = "reacts"; r.textContent = Object.entries(cnt).map(([e, n]) => e + (n > 1 ? n : "")).join(" "); row.append(r); }
+  b.onclick = () => actions(m, mine);
   return row;
 }
+function actions(m, mine) {
+  const mineR = (reacts[m.id] || {})[me.id];
+  const box = sheet('<div class="emojis">' + EMOJIS.map(e => '<button data-e="' + e + '"' + (mineR === e ? ' class="sel"' : "") + ">" + e + "</button>").join("") + '</div><button class="act" id="aReply">↩ رد</button>' + (m.body ? '<button class="act" id="aCopy">⧉ نسخ</button>' : "") + (mine ? '<button class="act danger" id="aDel">🗑 حذف للجميع</button>' : ""));
+  box.querySelectorAll("[data-e]").forEach(x => x.onclick = async () => { $("#sheet").classList.add("hidden"); await react(m, x.dataset.e); });
+  box.querySelector("#aReply").onclick = () => { $("#sheet").classList.add("hidden"); setReply(m); };
+  const c = box.querySelector("#aCopy"); if (c) c.onclick = () => { navigator.clipboard && navigator.clipboard.writeText(m.body); $("#sheet").classList.add("hidden"); toast("اتنسخت"); };
+  const d = box.querySelector("#aDel"); if (d) d.onclick = () => { $("#sheet").classList.add("hidden"); del(m); };
+}
+async function react(m, e) {
+  const cur = (reacts[m.id] || {})[me.id];
+  if (cur === e) { await sb.from("reactions").delete().eq("message_id", m.id).eq("user_id", me.id); delete reacts[m.id][me.id]; }
+  else { await sb.from("reactions").upsert({ message_id: m.id, user_id: me.id, emoji: e }); (reacts[m.id] = reacts[m.id] || {})[me.id] = e; }
+  renderMsgs(false);
+}
+function setReply(m) { replyTo = m; $("#replyBar").classList.remove("hidden"); $("#replyTxt").textContent = snippet(m); $("#text").focus(); }
+$("#replyX").onclick = () => { replyTo = null; $("#replyBar").classList.add("hidden"); };
 function voiceEl(m) {
   const w = document.createElement("div"); w.className = "voice";
   const btn = document.createElement("button"); btn.textContent = "▶";
@@ -93,64 +175,77 @@ function voiceEl(m) {
     ev.stopPropagation();
     if (a && !a.paused) { a.pause(); btn.textContent = "▶"; return; }
     if (!a) { a = new Audio(await signed(m.media_path)); a.ontimeupdate = () => fill.style.width = (a.currentTime / (a.duration || s || 1) * 100) + "%"; a.onended = () => { btn.textContent = "▶"; fill.style.width = "0"; }; }
-    document.querySelectorAll("audio").forEach(x => x.pause()); a.play(); btn.textContent = "❚❚";
+    a.play(); btn.textContent = "❚❚";
   };
   w.append(btn, bar, dur); return w;
 }
 async function del(m) {
-  openDel = null;
   const { error } = await sb.from("messages").delete().eq("id", m.id);
   if (error) { toast("ماتمسحتش"); return; }
   if (m.media_path) sb.storage.from("media").remove([m.media_path]);
   msgs = msgs.filter(x => x.id !== m.id); renderMsgs(false);
 }
 async function markRead() {
-  if (!me) return;
+  if (!me || document.visibilityState !== "visible" || !$("#chat").classList.contains("on")) return;
   const ids = msgs.filter(m => m.sender !== me.id && !m.read_at).map(m => m.id);
-  if (ids.length && document.visibilityState === "visible") await sb.from("messages").update({ read_at: new Date().toISOString() }).in("id", ids);
+  if (ids.length) await sb.from("messages").update({ read_at: new Date().toISOString() }).in("id", ids);
+}
+async function sendMsg(row) {
+  if (replyTo) { row.reply_to = replyTo.id; $("#replyX").onclick(); }
+  const { data, error } = await sb.from("messages").insert(row).select().single();
+  if (error) throw error;
+  if (!msgs.find(x => x.id === data.id)) { msgs.push(data); renderMsgs(true); }
+  return data;
 }
 function subscribe() {
   if (channel) sb.removeChannel(channel);
   channel = sb.channel("duo")
     .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, p => {
-      if (p.eventType === "INSERT") { if (!msgs.find(x => x.id === p.new.id)) msgs.push(p.new); renderMsgs(false); markRead(); if (p.new.sender !== me.id && document.visibilityState === "hidden") notify(p.new); }
+      if (p.eventType === "INSERT") { if (!msgs.find(x => x.id === p.new.id)) msgs.push(p.new); renderMsgs(false); markRead(); }
       else if (p.eventType === "UPDATE") { const i = msgs.findIndex(x => x.id === p.new.id); if (i >= 0) { msgs[i] = p.new; renderMsgs(false); } }
       else if (p.eventType === "DELETE") { msgs = msgs.filter(x => x.id !== p.old.id); renderMsgs(false); }
     })
+    .on("postgres_changes", { event: "*", schema: "public", table: "reactions" }, p => {
+      if (p.eventType === "DELETE") { const o = p.old; if (o.message_id && reacts[o.message_id]) { if (o.user_id) delete reacts[o.message_id][o.user_id]; else loadMsgs(true); } }
+      else { (reacts[p.new.message_id] = reacts[p.new.message_id] || {})[p.new.user_id] = p.new.emoji; }
+      renderMsgs(false);
+    })
     .on("postgres_changes", { event: "*", schema: "public", table: "memories" }, loadMem)
-    .subscribe(st => { $("#statusLine").textContent = st === "SUBSCRIBED" ? "متصل" : "جاري الاتصال..."; });
+    .subscribe(st => { rtOk = st === "SUBSCRIBED"; });
 }
-function notify(m) { try { if (Notification.permission === "granted") new Notification(peer ? peer.display_name : "Duo", { body: m.body || (m.media_type === "audio" ? "🎙 رسالة صوتية" : "📷 صورة"), icon: "icon-192.png" }); } catch (e) {} }
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { loadMsgs(); } });
 
 /* composer */
 const ta = $("#text");
 function toggleSend() { const has = ta.value.trim().length > 0; $("#send").classList.toggle("hidden", !has); $("#mic").classList.toggle("hidden", has); }
-ta.oninput = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 120) + "px"; toggleSend(); };
+ta.oninput = () => {
+  ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 120) + "px"; toggleSend();
+  if (ta.value && !wasTyping) { wasTyping = true; track(true); }
+  clearTimeout(typingTimer); typingTimer = setTimeout(() => { wasTyping = false; track(false); }, 2500);
+};
 $("#composer").onsubmit = async e => {
   e.preventDefault(); const t = ta.value.trim(); if (!t) return; ta.value = ""; ta.style.height = "auto"; toggleSend();
-    const { error } = await sb.from("messages").insert({ body: t }); if (error) { toast("فشل الإرسال"); ta.value = t; toggleSend(); }
+  wasTyping = false; clearTimeout(typingTimer); track(false);
+  try { await sendMsg({ body: t }); } catch (err) { toast("فشل الإرسال، جرب تاني"); ta.value = t; toggleSend(); }
 };
-const uid = () => crypto.randomUUID();
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(16).slice(2));
 async function upload(blob, ext, type) {
   const path = `${me.id}/${uid()}.${ext}`;
   const { error } = await sb.storage.from("media").upload(path, blob, { contentType: type });
   if (error) throw error; return path;
 }
-async function resize(file, max = 1600) {
+async function resize(file, max = 1600, q = .85) {
   const bm = await createImageBitmap(file); const k = Math.min(1, max / Math.max(bm.width, bm.height));
   const c = document.createElement("canvas"); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
   c.getContext("2d").drawImage(bm, 0, 0, c.width, c.height);
-  return new Promise(r => c.toBlob(r, "image/jpeg", .85));
+  return new Promise(r => c.toBlob(r, "image/jpeg", q));
 }
 $("#file").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
-  try { toast("جاري رفع الصورة..."); const b = await resize(f); const p = await upload(b, "jpg", "image/jpeg");
-    const { error } = await sb.from("messages").insert({ media_path: p, media_type: "image" }); if (error) throw error;
-  } catch (err) { toast("فشل رفع الصورة"); }
+  try { toast("جاري رفع الصورة..."); const b = await resize(f); const p = await upload(b, "jpg", "image/jpeg"); await sendMsg({ media_path: p, media_type: "image" }); }
+  catch (err) { toast("فشل رفع الصورة"); }
 };
 
-/* voice: hold to record, release to send, slide away to cancel */
+/* voice */
 let rec = null, chunks = [], t0 = 0, tick = null, startX = 0, cancelled = false, stream = null;
 const mic = $("#mic");
 function pickMime() { for (const m of ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg"]) if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m; return ""; }
@@ -172,9 +267,8 @@ async function finish() {
   clearInterval(tick); mic.classList.remove("rec"); $("#recBar").classList.add("hidden"); stream && stream.getTracks().forEach(t => t.stop());
   const secs = Math.round((Date.now() - t0) / 1000); const type = (rec.mimeType || "audio/webm").split(";")[0]; rec = null;
   if (cancelled || secs < 1) return;
-  try { const ext = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm"; const p = await upload(new Blob(chunks, { type }), ext, type);
-    const { error } = await sb.from("messages").insert({ media_path: p, media_type: "audio", duration: secs }); if (error) throw error;
-  } catch (err) { toast("فشل إرسال الصوت"); }
+  try { const ext = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm"; const p = await upload(new Blob(chunks, { type }), ext, type); await sendMsg({ media_path: p, media_type: "audio", duration: secs }); }
+  catch (err) { toast("فشل إرسال الصوت"); }
 }
 
 /* ---------- memories ---------- */
@@ -200,7 +294,7 @@ function memView(m, src) {
 $("#memFile").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; if (!f) return;
   const url = URL.createObjectURL(f);
-  const b = sheet('<img src="' + url + '"><input id="mT" placeholder="عنوان الذكرى" dir="auto"><input id="mD" type="date"><textarea id="mN" rows="2" placeholder="كلمتين عنها (اختياري)" dir="auto"></textarea><div class="row2"><button class="ghost" id="mC">إلغاء</button><button class="primary" id="mS">حفظ</button></div>');
+  sheet('<img src="' + url + '"><input id="mT" placeholder="عنوان الذكرى" dir="auto"><input id="mD" type="date"><textarea id="mN" rows="2" placeholder="كلمتين عنها (اختياري)" dir="auto"></textarea><div class="row2"><button class="ghost" id="mC">إلغاء</button><button class="primary" id="mS">حفظ</button></div>');
   $("#mC").onclick = () => $("#sheet").classList.add("hidden");
   $("#mS").onclick = async () => {
     const title = $("#mT").value.trim(); if (!title) { toast("اكتب عنوان"); return; }
@@ -211,7 +305,6 @@ $("#memFile").onchange = async e => {
   };
 };
 function view(src) { const v = $("#viewer"); v.innerHTML = '<img src="' + src + '">'; v.classList.remove("hidden"); v.onclick = () => v.classList.add("hidden"); }
-
 
 /* ---------- push ---------- */
 const b64 = s => { const p = "=".repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
@@ -227,10 +320,7 @@ async function savePush() {
 }
 async function pushInit() {
   const btn = $("#pushBtn");
-  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-    if (/iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone) return; // hint already shown
-    return;
-  }
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return;
   if (Notification.permission === "granted") { savePush(); return; }
   if (Notification.permission === "default") {
     btn.classList.remove("hidden");
@@ -242,7 +332,7 @@ async function pushInit() {
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === b.dataset.pane));
-  if (b.dataset.pane === "chat") { const m = $("#msgs"); m.scrollTop = m.scrollHeight; }
+  track(); if (b.dataset.pane === "chat") { const m = $("#msgs"); m.scrollTop = m.scrollHeight; markRead(); }
 });
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
