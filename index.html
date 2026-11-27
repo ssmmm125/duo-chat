@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Duo">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<title>Duo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="auth" class="screen hidden">
+  <div class="auth-card">
+    <div class="logo">D</div>
+    <h1>Duo</h1>
+    <div class="tabs"><button id="tabLogin" class="on">دخول</button><button id="tabReg">أول مرة</button></div>
+    <form id="loginForm">
+      <select id="lHandle"><option value="hamdy">حمدي</option><option value="maryam">مريم</option></select>
+      <input id="lPass" type="password" placeholder="كلمة السر" autocomplete="current-password" required>
+      <button class="primary" type="submit">دخول</button>
+    </form>
+    <form id="regForm" class="hidden">
+      <input id="rCode" placeholder="كود الدعوة" autocapitalize="characters" autocomplete="off" required>
+      <input id="rPass" type="password" placeholder="اختار كلمة سر (6 حروف على الأقل)" autocomplete="new-password" minlength="6" required>
+      <button class="primary" type="submit">إنشاء الحساب</button>
+    </form>
+    <p id="authMsg" class="msg"></p>
+  </div>
+</div>
+
+<div id="app" class="screen hidden">
+  <header>
+    <div class="avatar" id="peerAvatar"></div>
+    <div class="title"><b id="peerName">...</b><small id="statusLine"></small></div>
+    <button id="logout" class="icon" title="خروج">⎋</button>
+  </header>
+  <div id="installHint" class="hint hidden">لتثبيت التطبيق على آيفون: مشاركة ← إضافة إلى الشاشة الرئيسية</div>
+
+  <main>
+    <section id="chat" class="pane on">
+      <div id="msgs"></div>
+      <form id="composer">
+        <label class="icon attach">＋<input id="file" type="file" accept="image/*" hidden></label>
+        <textarea id="text" rows="1" placeholder="اكتب رسالة" dir="auto"></textarea>
+        <button id="send" class="icon send hidden" type="submit">➤</button>
+        <button id="mic" class="icon mic" type="button">🎙</button>
+      </form>
+      <div id="recBar" class="recbar hidden"><span class="dot"></span><span id="recTime">0:00</span><span class="slide">‹ اسحب للإلغاء</span></div>
+    </section>
+    <section id="mem" class="pane">
+      <div class="mem-head"><h2>قائمة الذكريات</h2><label class="primary small">إضافة ＋<input id="memFile" type="file" accept="image/*" hidden></label></div>
+      <div id="memList"></div>
+    </section>
+  </main>
+
+  <nav>
+    <button data-pane="chat" class="on"><span>💬</span>الدردشة</button>
+    <button data-pane="mem"><span>🖼</span>الذكريات</button>
+  </nav>
+</div>
+
+<div id="sheet" class="sheet hidden"></div>
+<div id="viewer" class="viewer hidden"></div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="supabase.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
