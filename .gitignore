@@ -1,3 +1,8 @@
 .codes
 invites.sql
 run.js
+t*.js
+.vapid
+.pushsecret
+push.sql
+fn.ts

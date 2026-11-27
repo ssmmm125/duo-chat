@@ -42,7 +42,7 @@ async function boot() {
   if (!peer) { // refresh once the other person registers
     setTimeout(async () => { const { data } = await sb.from("profiles").select("*"); (data || []).forEach(p => profiles[p.id] = p); peer = (data || []).find(p => p.id !== me.id); renderHead(); }, 15000);
   }
-  await loadMsgs(); loadMem(); subscribe();
+  await loadMsgs(); loadMem(); subscribe(); pushInit();
   if (/iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone) $("#installHint").classList.remove("hidden");
 }
 function renderHead() {
@@ -129,8 +129,7 @@ function toggleSend() { const has = ta.value.trim().length > 0; $("#send").class
 ta.oninput = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 120) + "px"; toggleSend(); };
 $("#composer").onsubmit = async e => {
   e.preventDefault(); const t = ta.value.trim(); if (!t) return; ta.value = ""; ta.style.height = "auto"; toggleSend();
-  if (Notification && Notification.permission === "default") Notification.requestPermission();
-  const { error } = await sb.from("messages").insert({ body: t }); if (error) { toast("فشل الإرسال"); ta.value = t; toggleSend(); }
+    const { error } = await sb.from("messages").insert({ body: t }); if (error) { toast("فشل الإرسال"); ta.value = t; toggleSend(); }
 };
 const uid = () => crypto.randomUUID();
 async function upload(blob, ext, type) {
@@ -212,6 +211,32 @@ $("#memFile").onchange = async e => {
   };
 };
 function view(src) { const v = $("#viewer"); v.innerHTML = '<img src="' + src + '">'; v.classList.remove("hidden"); v.onclick = () => v.classList.add("hidden"); }
+
+
+/* ---------- push ---------- */
+const b64 = s => { const p = "=".repeat((4 - s.length % 4) % 4); const r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from([...r].map(c => c.charCodeAt(0))); };
+async function savePush() {
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(DUO.vapid) });
+    const j = sub.toJSON();
+    await sb.from("push_subs").upsert({ endpoint: j.endpoint, user_id: me.id, p256dh: j.keys.p256dh, auth: j.keys.auth });
+    return true;
+  } catch (e) { console.warn(e); return false; }
+}
+async function pushInit() {
+  const btn = $("#pushBtn");
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    if (/iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone) return; // hint already shown
+    return;
+  }
+  if (Notification.permission === "granted") { savePush(); return; }
+  if (Notification.permission === "default") {
+    btn.classList.remove("hidden");
+    btn.onclick = async () => { const r = await Notification.requestPermission(); if (r === "granted" && await savePush()) { btn.classList.add("hidden"); toast("اتفعلت الإشعارات ✅"); } else if (r !== "granted") toast("الإشعارات مرفوضة من إعدادات المتصفح"); };
+  }
+}
 
 /* nav */
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
