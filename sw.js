@@ -1,4 +1,4 @@
-const V = "duo-v3", SHELL = ["./", "index.html", "style.css", "app.js", "config.js", "supabase.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const V = "duo-v4", SHELL = ["./", "index.html", "style.css", "app.js", "config.js", "supabase.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", e => {
@@ -12,7 +12,7 @@ self.addEventListener("push", e => {
     const cs = await clients.matchAll({ type: "window", includeUncontrolled: true });
     const ios = /iPhone|iPad/.test(self.navigator.userAgent);
     if (!ios && cs.some(c => c.visibilityState === "visible")) return;
-    await self.registration.showNotification(d.title || "Duo", { body: d.body || "رسالة جديدة", icon: "icon-192.png", badge: "icon-192.png", tag: "duo-msg", renotify: true, dir: "auto" });
+    await self.registration.showNotification(d.title || "حمودة ومريومة", { body: d.body || "رسالة جديدة", icon: "icon-192.png", badge: "icon-192.png", tag: "duo-msg", renotify: true, dir: "auto" });
   })());
 });
 self.addEventListener("notificationclick", e => {

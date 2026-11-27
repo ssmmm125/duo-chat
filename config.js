@@ -1,1 +1,1 @@
-window.DUO = { url: "https://tycjxfcxjdebgrjumuqq.supabase.co", key: "sb_publishable_T3O160-XN2Z5jhA_wwjZMw_Ke1_0zFq", name: "Duo", vapid: "BLstEWRrfvXyaai7V_MiphyjsOhPH5oQmjKXQuunfEpAIU0MKgNZ7H0kYXek8WNkE9LxfS1_LFijYaD15M8zb2Y" };
+window.DUO = { url: "https://tycjxfcxjdebgrjumuqq.supabase.co", key: "sb_publishable_T3O160-XN2Z5jhA_wwjZMw_Ke1_0zFq", name: "حمودة ومريومة", vapid: "BLstEWRrfvXyaai7V_MiphyjsOhPH5oQmjKXQuunfEpAIU0MKgNZ7H0kYXek8WNkE9LxfS1_LFijYaD15M8zb2Y" };
