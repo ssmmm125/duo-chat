@@ -164,3 +164,4 @@ textarea,input{font-size:16px!important;touch-action:manipulation}
 #netBar{background:#7a4b00;color:#fff;text-align:center;font-size:13px;padding:5px}
 .row.pending{opacity:.65}
 .row.failed .meta::after{content:"  ⚠ فشل، دوس للإعادة";color:#ff8d8d}
+#msgs{overflow-x:hidden;overflow-x:clip}
